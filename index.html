@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Friend - Real-time Audio</title>
+    
+    <link rel="manifest" href="data:application/json;base64,ewogICJuYW1lIjogIkZyaWVuZCIsCiAgInNob3J0X25hbWUiOiAiRnJpZW5kIiwKICAic3RhcnRfdXJsIjogIi4iLAogICJkaXNwbGF5IjogInN0YW5kYWxvbmUiLAogICJiYWNrZ3JvdW5kX2NvbG9yIjogIiMwMDAwMDAiLAogICJ0aGVtZV9jb2xvciI6ICIjNmMyMGZlIiwKICAiaWNvbnMiOiBbewogICAgInNyYyI6ICJodHRwczovL2Nkbi1pY29ucy1wbmcuZmxhdGljb24uY29tLzUxMi8zMjU5LzMyNTk0NjEucG5nIiwKICAgICJzaXplcyI6ICI1MTJ4NTEyIiwKICAgICJ0eXBlIjogImltYWdlL3BuZyIKICB9XQp9">
+    <meta name="theme-color" content="#6c20fe">
+
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.1/dist/peerjs.min.js"></script>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', sans-serif; background: #000; color: #fff; text-align: center; overflow-x: hidden; }
+        
+        /* ডাউনলোড বাটন */
+        #downloadBtn { display: none; background: #6c20fe; color: #fff; border: none; padding: 15px; width: 100%; font-weight: bold; font-size: 16px; cursor: pointer; position: sticky; top: 0; z-index: 1000; box-shadow: 0 5px 15px rgba(108, 32, 254, 0.5); }
+
+        .container { padding: 20px; max-width: 450px; margin: auto; }
+        .calling-card { background: #111; border-radius: 30px; padding: 40px 20px; margin-top: 20px; border: 1px solid #222; box-shadow: 0 10px 40px rgba(0,0,0,0.9); }
+        
+        .avatar { width: 100px; height: 100px; background: linear-gradient(45deg, #6c20fe, #00f2fe); border-radius: 50%; margin: 0 auto 20px; display: flex; align-items: center; justify-content: center; font-size: 40px; border: 4px solid #222; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); opacity: 0.8; } 100% { transform: scale(1); } }
+
+        h2 { font-size: 26px; margin-bottom: 5px; color: #fff; }
+        #status { color: #00e676; font-size: 14px; margin-bottom: 30px; font-weight: bold; }
+
+        input { background: #1a1a1a; border: 1px solid #333; padding: 15px; border-radius: 15px; width: 100%; color: #fff; font-size: 16px; margin-bottom: 15px; outline: none; text-align: center; }
+
+        .btn-box { display: flex; justify-content: center; gap: 30px; margin-top: 30px; }
+        .circle-btn { width: 70px; height: 70px; border-radius: 50%; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 30px; transition: 0.3s; }
+        .btn-connect { background: #00e676; color: #fff; box-shadow: 0 0 20px rgba(0, 230, 118, 0.4); }
+        .btn-disconnect { background: #ff1744; color: #fff; box-shadow: 0 0 20px rgba(255, 23, 68, 0.4); }
+
+        .history-title { text-align: left; margin: 30px 0 10px; color: #888; font-size: 14px; text-transform: uppercase; }
+        .history-list { background: #111; border-radius: 20px; border: 1px solid #222; overflow: hidden; }
+        .history-item { padding: 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #222; cursor: pointer; transition: 0.2s; }
+        .history-item:active { background: #1a1a1a; }
+        .history-item b { color: #00f2fe; }
+        .history-item span { color: #00e676; font-size: 12px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <button id="downloadBtn" onclick="installApp()">📥 Friend অ্যাপটি ডাউনলোড করুন</button>
+
+    <div class="container">
+        <div class="calling-card">
+            <div class="avatar" id="avatarBox">👤</div>
+            <h2 id="roomNameDisplay">Friend Live</h2>
+            <p id="status">সিস্টেম কানেক্টেড</p>
+
+            <div id="inputSection">
+                <input type="text" id="userName" placeholder="আপনার নাম লিখুন">
+                <p style="font-size: 11px; color: #555;">(এই নাম ফায়ারবেসে সারাজীবন সেভ থাকবে)</p>
+            </div>
+
+            <div class="btn-box">
+                <button class="circle-btn btn-connect" onclick="startBroadcast()" title="কানেক্ট">📞</button>
+                <button class="circle-btn btn-disconnect" onclick="stopCall()" title="ডিসকানেক্ট">📵</button>
+            </div>
+        </div>
+
+        <p class="history-title">সংরক্ষিত লাইভ রুম সমূহ:</p>
+        <div class="history-list" id="roomHistory">
+            </div>
+    </div>
+
+    <audio id="audioStream" autoplay playsinline></audio>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyATxne5IejhbvXQ4nRAI_ggfR1LzSrx1Fo",
+            authDomain: "sasta-bazaar-5a1f6.firebaseapp.com",
+            databaseURL: "https://sasta-bazaar-5a1f6-default-rtdb.firebaseio.com",
+            projectId: "sasta-bazaar-5a1f6",
+            storageBucket: "sasta-bazaar-5a1f6.firebasestorage.app",
+            messagingSenderId: "109171472455",
+            appId: "1:109171472455:web:e1a20952f4bcb56e0a5962"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database().ref("friend_permanent_v3");
+        const peer = new Peer();
+
+        let localStream;
+
+        // ডাটাবেস থেকে নামগুলো আজীবনের জন্য লোড করা
+        db.on("value", (snap) => {
+            const list = document.getElementById("roomHistory");
+            list.innerHTML = "";
+            snap.forEach((child) => {
+                const data = child.val();
+                list.innerHTML += `
+                    <div class="history-item" onclick="joinCall('${data.pId}', '${child.key}')">
+                        <div><b>${child.key}</b><br><small style="color:#444">আজীবন সেভ করা</small></div>
+                        <span>কানেক্ট করুন ></span>
+                    </div>`;
+            });
+            if(list.innerHTML === "") list.innerHTML = "<p style='padding:20px;color:#333'>কোনো নাম সেভ নেই</p>";
+        });
+
+        // ব্রডকাস্ট শুরু (Sender)
+        async function startBroadcast() {
+            const name = document.getElementById("userName").value;
+            if(!name) return alert("দয়া করে নাম দিন");
+
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                peer.on('call', (call) => call.answer(localStream));
+                
+                // ফায়ারবেসে নাম ও আইডি পার্মানেন্টলি সেভ করা
+                db.child(name).set({ pId: peer.id });
+
+                document.getElementById("inputSection").style.display = "none";
+                document.getElementById("roomNameDisplay").innerText = name;
+                document.getElementById("status").innerText = "🔴 আপনি লাইভ আছেন";
+                document.getElementById("avatarBox").innerText = "🎙️";
+            } catch (err) {
+                alert("মাইক্রোফোন পারমিশন দিন!");
+            }
+        }
+
+        // লাইভ শোনা (Receiver)
+        function joinCall(pId, name) {
+            const call = peer.call(pId, null);
+            call.on('stream', (stream) => {
+                const audio = document.getElementById("audioStream");
+                audio.srcObject = stream;
+                audio.play();
+
+                document.getElementById("inputSection").style.display = "none";
+                document.getElementById("roomNameDisplay").innerText = name;
+                document.getElementById("status").innerText = "🔊 সরাসরি শুনছেন...";
+                document.getElementById("avatarBox").innerText = "🎧";
+            });
+        }
+
+        function stopCall() {
+            location.reload(); // সব ডিসকানেক্ট করে অ্যাপ রিসেট করবে
+        }
+
+        // --- ডাউনলোড বাটন লজিক ---
+        let deferredPrompt;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            document.getElementById('downloadBtn').style.display = 'block';
+        });
+
+        async function installApp() {
+            if (deferredPrompt) {
+                deferredPrompt.prompt();
+                deferredPrompt = null;
+                document.getElementById('downloadBtn').style.display = 'none';
+            }
+        }
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('data:application/javascript;base64,c2VsZi5hZGRFdmVudExpc3RlbmVyKCdmZXRjaCcsIGU9PmVzcmVzcG9uZFdpdGgoZmV0Y2goZS5yZXF1ZXN0KSkpOw==');
+        }
+    </script>
+</body>
+</html>
